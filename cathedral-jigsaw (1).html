@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jigsaw Puzzle</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#0b1633;
+    --deep:#0f1d42;
+    --floor:#17306b;
+    --grid:rgba(255,255,255,.05);
+    --gold:#ffb81c;
+    --text:#eef1f8;
+    --muted:#a9b8dc;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    display:flex;flex-direction:column;height:100dvh;overflow:hidden;
+    background:var(--deep);color:var(--text);
+    font:400 15px/1.4 "Source Sans 3",system-ui,sans-serif;
+  }
+
+  header{
+    display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;
+    padding:10px 16px;background:var(--ink);border-bottom:2px solid var(--gold);
+  }
+  h1{margin:0;font:700 27px/1 "Cormorant Garamond",Georgia,serif;letter-spacing:.2px}
+  .sub{margin:3px 0 0;color:var(--muted);font-size:13px}
+  .controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-left:auto}
+  .group{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
+  .seg{display:flex;border:1px solid rgba(255,255,255,.25);border-radius:6px;overflow:hidden}
+  .seg button{border:0;border-radius:0;border-right:1px solid rgba(255,255,255,.18);min-width:40px}
+  .seg button:last-child{border-right:0}
+
+  .btn,button{
+    font:600 14px/1 "Source Sans 3",system-ui,sans-serif;color:var(--text);
+    background:transparent;border:1px solid rgba(255,255,255,.28);border-radius:6px;
+    padding:9px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;
+  }
+  .btn:hover,button:hover{background:rgba(255,255,255,.08)}
+  .btn.primary{background:var(--gold);border-color:var(--gold);color:#13203f}
+  .btn.primary:hover{background:#ffc94d}
+  button[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:#13203f}
+  :is(.btn,button,input):focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+
+  .stats{display:flex;gap:14px;font-variant-numeric:tabular-nums;font-weight:600}
+  .stats span{min-width:3.2em}
+
+  #stage{flex:1;min-height:0;display:grid;place-items:center;position:relative;overflow:hidden}
+  #fit{position:relative}
+  #table{
+    position:absolute;left:0;top:0;transform-origin:0 0;touch-action:none;cursor:grab;
+    border-radius:10px;background-color:var(--floor);
+    background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+    background-size:100px 100px;box-shadow:0 0 0 1px rgba(255,255,255,.08);
+    user-select:none;-webkit-user-select:none;
+  }
+  #table.grabbing{cursor:grabbing}
+  #board{
+    position:absolute;z-index:1;background:rgba(7,14,35,.5);
+    outline:2px dashed rgba(255,184,28,.6);
+  }
+  #board canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transition:opacity .6s}
+  #board .ghost{opacity:0}
+  #board.guide .ghost{opacity:.2}
+  #board .final{opacity:0}
+  #board.complete .final{opacity:1}
+
+  .piece{position:absolute;left:0;top:0;pointer-events:none;will-change:transform}
+  .piece canvas{display:block;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}
+  .piece.lift canvas{filter:drop-shadow(0 10px 12px rgba(0,0,0,.55))}
+  .piece.placed canvas{filter:none}
+  .piece.snap{transition:transform .14s ease-out}
+  #table.done .piece{opacity:0;transition:opacity .7s .25s}
+
+  #win{
+    position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:20;
+    display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px 16px;
+    background:var(--ink);border:1px solid var(--gold);border-radius:8px;padding:12px 16px;
+    box-shadow:0 10px 30px rgba(0,0,0,.5);width:max-content;max-width:calc(100% - 24px);
+  }
+  #win[hidden]{display:none}
+  #win strong{font:700 22px/1 "Cormorant Garamond",Georgia,serif}
+  #note{
+    position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:20;
+    background:var(--ink);border:1px solid rgba(255,255,255,.25);border-radius:6px;
+    padding:8px 12px;max-width:calc(100% - 24px);text-align:center;
+  }
+  #note[hidden]{display:none}
+
+  body.dragover::after{
+    content:"Drop an image to make a puzzle";position:fixed;inset:10px;z-index:50;
+    display:grid;place-items:center;pointer-events:none;
+    font:700 30px "Cormorant Garamond",Georgia,serif;
+    background:rgba(11,22,51,.88);border:2px dashed var(--gold);border-radius:12px;
+  }
+
+  dialog{border:0;padding:0;background:transparent;max-width:92vw;max-height:92vh;overflow:visible}
+  dialog::backdrop{background:rgba(5,10,25,.82)}
+  dialog canvas{display:block;max-width:92vw;max-height:88vh;border-radius:6px;box-shadow:0 10px 40px rgba(0,0,0,.6);cursor:zoom-out}
+
+  @media (max-width:640px){
+    h1{font-size:22px}
+    .controls{margin-left:0;width:100%}
+    .btn,button{padding:8px 10px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .piece.snap,#board canvas,#table.done .piece{transition:none}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Jigsaw Puzzle</h1>
+    <p class="sub">Turn any photo into a puzzle</p>
+  </div>
+
+  <div class="controls">
+    <label class="btn primary" for="file" tabindex="0" id="uploadLabel">Upload image</label>
+    <input id="file" type="file" accept="image/*" hidden>
+
+    <div class="group">
+      <span id="piecesLabel">Pieces</span>
+      <div class="seg" role="group" aria-labelledby="piecesLabel" id="seg">
+        <button type="button" data-n="12" aria-pressed="false">12</button>
+        <button type="button" data-n="24" aria-pressed="true">24</button>
+        <button type="button" data-n="48" aria-pressed="false">48</button>
+        <button type="button" data-n="96" aria-pressed="false">96</button>
+      </div>
+    </div>
+
+    <button type="button" id="btnGuide" aria-pressed="true">Guide</button>
+    <button type="button" id="btnPreview">Preview</button>
+    <button type="button" id="btnScatter">Scatter</button>
+    <button type="button" id="btnNew">New cut</button>
+    <button type="button" id="btnSample">Sample</button>
+  </div>
+
+  <div class="stats" aria-live="off">
+    <span id="time">0:00</span>
+    <span id="count">0 / 0</span>
+  </div>
+</header>
+
+<main id="stage">
+  <div id="fit">
+    <div id="table"><div id="board" class="guide"></div></div>
+  </div>
+  <div id="note" role="status" hidden></div>
+  <div id="win" hidden>
+    <strong id="winText">Puzzle complete</strong>
+    <button type="button" id="winAgain" class="btn primary">Play again</button>
+    <label class="btn" for="file">Upload another</label>
+  </div>
+</main>
+
+<dialog id="preview"><canvas id="prevCanvas"></canvas></dialog>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const stage = $('#stage'), fitEl = $('#fit'), table = $('#table'), board = $('#board');
+  const win = $('#win'), winText = $('#winText'), note = $('#note');
+  const timeEl = $('#time'), countEl = $('#count'), fileIn = $('#file');
+  const dlg = $('#preview'), prevCv = $('#prevCanvas');
+
+  const Q = 2;        // canvas pixel density for crisp pieces
+  const LONG = 800;   // logical length of the board's longer side
+  const M = 150;      // margin around the board where pieces start
+
+  const S = {
+    src: null, base: null, target: 24, pieces: [], placed: 0, total: 0,
+    z: 10, t0: 0, timer: null, running: false, done: false,
+    tw: 0, th: 0, scale: 1, snap: 20, noteTimer: null
+  };
+
+  const hit = document.createElement('canvas').getContext('2d');
+  hit.lineWidth = 10;
+
+  /* ---------- helpers ---------- */
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const fmt = s => { s = Math.floor(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  function say(msg, ms = 3800) {
+    note.textContent = msg; note.hidden = false;
+    clearTimeout(S.noteTimer);
+    S.noteTimer = setTimeout(() => note.hidden = true, ms);
+  }
+
+  /* ---------- jigsaw edge geometry ---------- */
+  // An edge is stored once, in a fixed direction (left to right, or top to bottom),
+  // so the two neighbouring pieces share exactly the same curve.
+  function mkEdge(x0, y0, x1, y1, s) {
+    const e = { a: [x0, y0], b: [x1, y1], pts: null };
+    if (!s) return e; // flat border edge
+    const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
+    const ux = dx / L, uy = dy / L, nx = -uy, ny = ux;
+    const j = () => (Math.random() * 2 - 1) * 0.04;
+    const t = 0.09, a = j(), b = j(), c = j(), d = j(), f = j();
+    const P = (l, w) => [x0 + ux * L * l + nx * L * w * s, y0 + uy * L * l + ny * L * w * s];
+    e.pts = [
+      P(0, 0), P(.2, a), P(.5 + b + d, -t + c), P(.5 - t + b, t + c),
+      P(.5 - 2 * t + b - d, 3 * t + c), P(.5 + 2 * t + b - d, 3 * t + c), P(.5 + t + b, t + c),
+      P(.5 + b + d, -t + c), P(.8, f), P(1, 0)
+    ];
+    return e;
+  }
+
+  function addEdge(p, e, fwd, ox, oy) {
+    if (!e.pts) { const q = fwd ? e.b : e.a; p.lineTo(q[0] + ox, q[1] + oy); return; }
+    const q = e.pts.map(([x, y]) => [x + ox, y + oy]);
+    if (fwd) {
+      p.bezierCurveTo(...q[1], ...q[2], ...q[3]);
+      p.bezierCurveTo(...q[4], ...q[5], ...q[6]);
+      p.bezierCurveTo(...q[7], ...q[8], ...q[9]);
+    } else {
+      p.bezierCurveTo(...q[8], ...q[7], ...q[6]);
+      p.bezierCurveTo(...q[5], ...q[4], ...q[3]);
+      p.bezierCurveTo(...q[2], ...q[1], ...q[0]);
+    }
+  }
+
+  /* ---------- build a puzzle ---------- */
+  function build() {
+    if (!S.src) return;
+    clearInterval(S.timer);
+    Object.assign(S, { running: false, done: false, placed: 0 });
+    timeEl.textContent = '0:00';
+    win.hidden = true;
+    table.classList.remove('done', 'grabbing');
+    board.classList.remove('complete');
+    table.querySelectorAll('.piece').forEach(n => n.remove());
+
+    // fit the image to a board shape (centre-crop extreme aspect ratios)
+    const iw = S.src.naturalWidth || S.src.width, ih = S.src.naturalHeight || S.src.height;
+    const ar = Math.min(1.6, Math.max(0.7, iw / ih));
+    const bw = ar >= 1 ? LONG : Math.round(LONG * ar);
+    const bh = ar >= 1 ? Math.round(LONG / ar) : LONG;
+    let sx = 0, sy = 0, sw = iw, sh = ih;
+    if (iw / ih > ar) { sw = ih * ar; sx = (iw - sw) / 2; } else { sh = iw / ar; sy = (ih - sh) / 2; }
+
+    const base = document.createElement('canvas');
+    base.width = bw * Q; base.height = bh * Q;
+    const bg = base.getContext('2d');
+    bg.imageSmoothingQuality = 'high';
+    bg.drawImage(S.src, sx, sy, sw, sh, 0, 0, base.width, base.height);
+    S.base = base;
+
+    // grid with roughly square pieces
+    const cols = Math.max(2, Math.round(Math.sqrt(S.target * bw / bh)));
+    const rows = Math.max(2, Math.round(S.target / cols));
+    const pw = bw / cols, ph = bh / rows;
+    const pad = Math.ceil(0.28 * Math.max(pw, ph));
+    S.total = cols * rows;
+    S.snap = Math.max(16, 0.3 * Math.min(pw, ph));
+
+    const rs = () => Math.random() < .5 ? -1 : 1;
+    const hE = [], vE = [];
+    for (let r = 0; r <= rows; r++) {
+      hE[r] = [];
+      for (let c = 0; c < cols; c++)
+        hE[r][c] = mkEdge(c * pw, r * ph, (c + 1) * pw, r * ph, (r === 0 || r === rows) ? 0 : rs());
+    }
+    for (let r = 0; r < rows; r++) {
+      vE[r] = [];
+      for (let c = 0; c <= cols; c++)
+        vE[r][c] = mkEdge(c * pw, r * ph, c * pw, (r + 1) * ph, (c === 0 || c === cols) ? 0 : rs());
+    }
+
+    // table + board
+    S.tw = bw + 2 * M; S.th = bh + 2 * M;
+    table.style.width = S.tw + 'px'; table.style.height = S.th + 'px';
+    Object.assign(board.style, { left: M + 'px', top: M + 'px', width: bw + 'px', height: bh + 'px' });
+    board.innerHTML = '';
+    for (const cls of ['ghost', 'final']) {
+      const cv = document.createElement('canvas');
+      cv.className = cls; cv.width = base.width; cv.height = base.height;
+      cv.getContext('2d').drawImage(base, 0, 0);
+      board.appendChild(cv);
+    }
+
+    // pieces
+    S.pieces = [];
+    const w = pw + 2 * pad, h = ph + 2 * pad;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const ox = pad - c * pw, oy = pad - r * ph;
+        const top = hE[r][c], right = vE[r][c + 1], bottom = hE[r + 1][c], left = vE[r][c];
+        const path = new Path2D();
+        path.moveTo(top.a[0] + ox, top.a[1] + oy);
+        addEdge(path, top, true, ox, oy);
+        addEdge(path, right, true, ox, oy);
+        addEdge(path, bottom, false, ox, oy);
+        addEdge(path, left, false, ox, oy);
+        path.closePath();
+
+        const cv = document.createElement('canvas');
+        cv.width = Math.ceil(w * Q); cv.height = Math.ceil(h * Q);
+        cv.style.width = w + 'px'; cv.style.height = h + 'px';
+        const ctx = cv.getContext('2d');
+        ctx.scale(Q, Q);
+        ctx.save();
+        ctx.clip(path);
+        ctx.drawImage(base, 0, 0, base.width, base.height, pad - c * pw, pad - r * ph, bw, bh);
+        ctx.lineJoin = 'round'; ctx.lineWidth = 2.2;
+        ctx.save(); ctx.translate(-1, -1); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.stroke(path); ctx.restore();
+        ctx.save(); ctx.translate(1, 1);   ctx.strokeStyle = 'rgba(0,0,0,.32)';       ctx.stroke(path); ctx.restore();
+        ctx.restore();
+        ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.stroke(path);
+
+        const el = document.createElement('div');
+        el.className = 'piece';
+        el.appendChild(cv);
+        table.appendChild(el);
+
+        S.pieces.push({ r, c, el, path, w, h, x: 0, y: 0, hx: M + c * pw - pad, hy: M + r * ph - pad, z: 10, placed: false });
+      }
+    }
+
+    scatter(S.pieces);
+    updateCount();
+    fit();
+  }
+
+  function place(p, x, y) {
+    p.x = x; p.y = y;
+    p.el.style.transform = `translate(${x}px,${y}px)`;
+  }
+
+  function scatter(list) {
+    const bw = S.tw - 2 * M, bh = S.th - 2 * M;
+    const order = [...list].sort(() => Math.random() - .5);
+    order.forEach(p => {
+      if (p.placed) return;
+      let x, y, tries = 0, inside;
+      do {
+        x = rand(0, S.tw - p.w); y = rand(0, S.th - p.h);
+        const cx = x + p.w / 2, cy = y + p.h / 2;
+        inside = cx > M && cx < M + bw && cy > M && cy < M + bh;
+      } while (inside && ++tries < 40);
+      place(p, x, y);
+      p.z = ++S.z; p.el.style.zIndex = p.z;
+    });
+  }
+
+  function updateCount() { countEl.textContent = `${S.placed} / ${S.total}`; }
+
+  /* ---------- scale the table to the window ---------- */
+  function fit() {
+    if (!S.tw) return;
+    const r = stage.getBoundingClientRect(), m = 12;
+    const sc = Math.min((r.width - m * 2) / S.tw, (r.height - m * 2) / S.th, 1.25);
+    S.scale = Math.max(sc, 0.1);
+    fitEl.style.width = S.tw * S.scale + 'px';
+    fitEl.style.height = S.th * S.scale + 'px';
+    table.style.transform = `scale(${S.scale})`;
+  }
+  new ResizeObserver(fit).observe(stage);
+
+  /* ---------- dragging ---------- */
+  let drag = null;
+  const pt = e => {
+    const r = table.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / S.scale, y: (e.clientY - r.top) / S.scale };
+  };
+
+  table.addEventListener('pointerdown', e => {
+    if (S.done || e.button > 0) return;
+    const t = pt(e);
+    const list = S.pieces.filter(p => !p.placed).sort((a, b) => b.z - a.z);
+    for (const p of list) {
+      const lx = t.x - p.x, ly = t.y - p.y;
+      if (lx < 0 || ly < 0 || lx > p.w || ly > p.h) continue;
+      if (hit.isPointInPath(p.path, lx, ly) || hit.isPointInStroke(p.path, lx, ly)) {
+        drag = { p, dx: lx, dy: ly, id: e.pointerId };
+        table.setPointerCapture(e.pointerId);
+        table.classList.add('grabbing');
+        p.z = ++S.z; p.el.style.zIndex = p.z;
+        p.el.classList.add('lift');
+        startClock();
+        e.preventDefault();
+        return;
+      }
+    }
+  });
+
+  table.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const t = pt(e), p = drag.p;
+    const x = Math.min(Math.max(t.x - drag.dx, -p.w / 2), S.tw - p.w / 2);
+    const y = Math.min(Math.max(t.y - drag.dy, -p.h / 2), S.th - p.h / 2);
+    place(p, x, y);
+  });
+
+  function endDrag(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const p = drag.p; drag = null;
+    table.classList.remove('grabbing');
+    p.el.classList.remove('lift');
+    if (Math.hypot(p.x - p.hx, p.y - p.hy) < S.snap) lock(p);
+  }
+  table.addEventListener('pointerup', endDrag);
+  table.addEventListener('pointercancel', endDrag);
+
+  function lock(p) {
+    p.el.classList.add('snap', 'placed');
+    place(p, p.hx, p.hy);
+    p.placed = true; p.z = 2; p.el.style.zIndex = 2;
+    setTimeout(() => p.el.classList.remove('snap'), 220);
+    S.placed++; updateCount();
+    if (S.placed === S.total) finish();
+  }
+
+  function finish() {
+    S.done = true; clearInterval(S.timer);
+    const secs = (Date.now() - S.t0) / 1000;
+    board.classList.add('complete');
+    table.classList.add('done');
+    winText.textContent = `Puzzle complete: ${S.total} pieces in ${fmt(secs)}`;
+    win.hidden = false;
+  }
+
+  /* ---------- clock ---------- */
+  function startClock() {
+    if (S.running) return;
+    S.running = true; S.t0 = Date.now();
+    S.timer = setInterval(() => timeEl.textContent = fmt((Date.now() - S.t0) / 1000), 500);
+  }
+
+  /* ---------- loading images ---------- */
+  function loadFile(file) {
+    if (!file || !file.type.startsWith('image/')) { say('Choose a JPG, PNG, or WebP image.'); return; }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { S.src = img; build(); URL.revokeObjectURL(url); };
+    img.onerror = () => { URL.revokeObjectURL(url); say('That file could not be opened as an image. Try another one.'); };
+    img.src = url;
+  }
+
+  fileIn.addEventListener('change', e => { loadFile(e.target.files[0]); e.target.value = ''; });
+  $('#uploadLabel').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } });
+
+  let dragDepth = 0;
+  const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  window.addEventListener('dragenter', e => { if (hasFiles(e)) { dragDepth++; document.body.classList.add('dragover'); } });
+  window.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+  window.addEventListener('dragleave', e => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragover'); } });
+  window.addEventListener('drop', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragover');
+    loadFile(e.dataTransfer.files[0]);
+  });
+  window.addEventListener('paste', e => {
+    const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+    if (item) loadFile(item.getAsFile());
+  });
+
+  /* ---------- controls ---------- */
+  $('#seg').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    S.target = +b.dataset.n;
+    $('#seg').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    build();
+  });
+  $('#btnGuide').addEventListener('click', e => {
+    const on = board.classList.toggle('guide');
+    e.currentTarget.setAttribute('aria-pressed', on);
+  });
+  $('#btnPreview').addEventListener('click', () => {
+    if (!S.base) return;
+    prevCv.width = S.base.width; prevCv.height = S.base.height;
+    prevCv.getContext('2d').drawImage(S.base, 0, 0);
+    dlg.showModal();
+  });
+  dlg.addEventListener('click', () => dlg.close());
+  $('#btnScatter').addEventListener('click', () => scatter(S.pieces));
+  $('#btnNew').addEventListener('click', build);
+  $('#winAgain').addEventListener('click', build);
+  $('#btnSample').addEventListener('click', () => { S.src = sampleArt(); build(); });
+
+  /* ---------- built-in sample: a stylised Cathedral of Learning at dusk ---------- */
+  function sampleArt() {
+    const W = 900, H = 1200, c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+
+    const sky = g.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#0b1a4a'); sky.addColorStop(.5, '#27449a');
+    sky.addColorStop(.78, '#e8a24f'); sky.addColorStop(1, '#ffd27c');
+    g.fillStyle = sky; g.fillRect(0, 0, W, H);
+
+    g.fillStyle = '#fff';
+    for (let i = 0; i < 110; i++) {
+      g.globalAlpha = .25 + rnd() * .7;
+      g.beginPath(); g.arc(rnd() * W, rnd() * H * .5, rnd() * 1.5 + .3, 0, 7); g.fill();
+    }
+    g.globalAlpha = 1;
+
+    const glow = g.createRadialGradient(450, 330, 20, 450, 330, 420);
+    glow.addColorStop(0, 'rgba(255,200,110,.35)'); glow.addColorStop(1, 'rgba(255,200,110,0)');
+    g.fillStyle = glow; g.fillRect(0, 0, W, H);
+
+    g.fillStyle = '#1b2c6a';
+    for (let x = -10; x < W; x += 54) { const h = 90 + rnd() * 150; g.fillRect(x, 1010 - h, 50, h + 60); }
+    g.fillStyle = '#142257';
+    for (let x = 20; x < W; x += 70) { const h = 60 + rnd() * 110; g.fillRect(x, 1010 - h, 60, h + 60); }
+
+    const stone = (x, y, w, h) => {
+      const s = g.createLinearGradient(x, 0, x + w, 0);
+      s.addColorStop(0, '#e3dccb'); s.addColorStop(.55, '#c4bdab'); s.addColorStop(1, '#8a8576');
+      g.fillStyle = s; g.fillRect(x, y, w, h);
+    };
+    const arch = (x, y, w, h) => {
+      const a = w * .9;
+      g.beginPath(); g.moveTo(x, y + h); g.lineTo(x, y + a * .7);
+      g.quadraticCurveTo(x, y + a * .25, x + w / 2, y);
+      g.quadraticCurveTo(x + w, y + a * .25, x + w, y + a * .7);
+      g.lineTo(x + w, y + h); g.closePath();
+    };
+    const win = (x, y, w, h) => {
+      arch(x, y, w, h);
+      const lit = rnd() < .6;
+      g.fillStyle = lit ? '#ffd267' : '#1f2b5c';
+      if (lit) { g.shadowColor = 'rgba(255,200,90,.8)'; g.shadowBlur = 10; }
+      g.fill(); g.shadowBlur = 0;
+      g.strokeStyle = 'rgba(60,55,45,.7)'; g.lineWidth = 1.5; g.stroke();
+    };
+    const piers = (x, y, w, h, step) => {
+      g.fillStyle = 'rgba(60,55,45,.35)';
+      for (let px = x + step; px < x + w; px += step) g.fillRect(px - 1, y, 2, h);
+    };
+    const pin = (x, y, w, h) => {
+      const s = g.createLinearGradient(x, 0, x + w, 0);
+      s.addColorStop(0, '#d8d1bf'); s.addColorStop(1, '#8a8576');
+      g.fillStyle = s; g.beginPath();
+      g.moveTo(x, y); g.lineTo(x + w / 2, y - h); g.lineTo(x + w, y); g.closePath(); g.fill();
+    };
+
+    // commons wing
+    stone(130, 900, 640, 150); piers(130, 900, 640, 150, 88);
+    for (let i = 0; i < 7; i++) win(150 + i * 88, 930, 48, 100);
+    pin(125, 905, 24, 60); pin(751, 905, 24, 60);
+
+    // main shaft
+    stone(290, 390, 320, 620); piers(290, 390, 320, 620, 40);
+    g.fillStyle = 'rgba(70,64,52,.45)';
+    for (let y = 470; y < 1000; y += 80) g.fillRect(290, y, 320, 5);
+    for (let k = 0; k < 7; k++) for (let i = 0; i < 8; i++) win(299 + i * 40, 410 + k * 80, 22, 58);
+    g.fillStyle = '#9d968a'; g.fillRect(280, 385, 340, 10);
+    pin(286, 388, 24, 70); pin(590, 388, 24, 70);
+
+    // upper stage
+    stone(345, 240, 210, 160); piers(345, 240, 210, 160, 40);
+    for (let k = 0; k < 2; k++) for (let i = 0; i < 5; i++) win(355 + i * 40, 262 + k * 68, 22, 50);
+    g.fillStyle = '#9d968a'; g.fillRect(335, 236, 230, 8);
+    pin(341, 240, 22, 60); pin(537, 240, 22, 60);
+
+    // crown and spire
+    stone(385, 170, 130, 75);
+    for (let i = 0; i < 3; i++) win(398 + i * 40, 185, 22, 42);
+    const sp = g.createLinearGradient(405, 0, 495, 0);
+    sp.addColorStop(0, '#d0c9b7'); sp.addColorStop(1, '#7f7a6c');
+    g.fillStyle = sp; g.beginPath();
+    g.moveTo(400, 174); g.quadraticCurveTo(440, 125, 450, 28);
+    g.quadraticCurveTo(460, 125, 500, 174); g.closePath(); g.fill();
+    pin(381, 176, 20, 50); pin(499, 176, 20, 50);
+
+    // ground, path, trees
+    const gr = g.createLinearGradient(0, 1040, 0, H);
+    gr.addColorStop(0, '#173620'); gr.addColorStop(1, '#0a1a10');
+    g.fillStyle = gr; g.fillRect(0, 1040, W, 160);
+    g.fillStyle = 'rgba(225,208,165,.55)';
+    g.beginPath(); g.moveTo(405, 1040); g.lineTo(495, 1040); g.lineTo(580, H); g.lineTo(320, H); g.closePath(); g.fill();
+    g.fillStyle = '#0a1d12';
+    [[50, 1020, 95, 170], [190, 1070, 70, 110], [850, 1020, 95, 170], [715, 1075, 70, 105]].forEach(([x, y, rx, ry]) => {
+      g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill();
+    });
+    return c;
+  }
+
+  /* ---------- start ---------- */
+  S.src = sampleArt();
+  build();
+  say('Upload your own photo, or drag one onto the page.', 6000);
+})();
+</script>
+</body>
+</html>
